@@ -1,0 +1,208 @@
+name: bpi-r4-poe-8g
+
+# Clean-source build of ImmortalWrt 25.12 for Banana Pi BPI-R4 2.5GE (PoE, 8 GB RAM)
+# based on MedyMa/BananaPi-BPI-R4: same DIY scripts, same patch set, same feeds.
+# Only two things differ from that repo:
+#   1. immortalwrt/mediatek/defconfig-25.12-poe-8g targets DEVICE_bananapi_bpi-r4-poe
+#   2. after the build, tools/patch-8g-bl2.py swaps the 4 GB BL2 for the vendor
+#      DDR4 4BG preloader, which is the only way to get all 8 GB mapped on this board.
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Create a GitHub release'
+        type: boolean
+        default: true
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/bpi-r4-poe-8g.yml'
+
+permissions:
+  actions: write
+  contents: write
+
+env:
+  REPO_URL: https://github.com/immortalwrt/immortalwrt
+  REPO_BRANCH: openwrt-25.12
+  CONFIG_FILE: immortalwrt/mediatek/defconfig-25.12-poe-8g
+  DIY_P1_SH: immortalwrt/diy-part5.sh
+  DIY_P2_SH: immortalwrt/diy-part6-poe.sh
+  TZ: Asia/Shanghai
+  OPENWRT_NAME: immortalwrt
+  OPENWRT_DEVICE: mediatek
+  DEVICE_TAG: bpi-r4-poe-8g
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - name: Maximize build space
+        uses: easimon/maximize-build-space@v10
+        with:
+          root-reserve-mb: 16384
+          temp-reserve-mb: 8192
+          swap-size-mb: 2048
+          remove-dotnet: 'true'
+          remove-android: 'true'
+          remove-haskell: 'true'
+
+      - name: Check out the project branch
+        uses: actions/checkout@v4
+
+      - name: Initialize the compilation environment
+        run: |
+          set -euo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          sudo -E apt-get -qq update
+          sudo -E apt-get -y -qq install --no-install-recommends \
+            build-essential clang bison flex gawk gcc-multilib gettext git \
+            libncurses-dev libssl-dev python3 python3-setuptools python3-pyelftools \
+            rsync unzip zlib1g-dev swig libpython3-dev aria2 jq subversion \
+            qemu-utils ccache rename libelf-dev file patch xz-utils zstd \
+            python3-dev
+          sudo -E apt-get -qq clean
+          sudo timedatectl set-timezone "${TZ:-Asia/Shanghai}" || true
+
+      - name: Self-check the 8 GB preloaders
+        run: |
+          set -euo pipefail
+          for f in tools/bl2/preloader8g-sd.bin tools/bl2/preloader8g-emmc.bin tools/bl2/preloader8g-snand.bin; do
+            [ -s "$f" ] || { echo "missing $f" >&2; exit 1; }
+            grep -q '4BG' "$f" || { echo "$f lacks the DDR4 4BG marker" >&2; exit 1; }
+            echo "$(sha256sum "$f")"
+          done
+
+      - name: Download firmware source code
+        run: |
+          set -euo pipefail
+          git clone --filter=blob:none --single-branch -c core.abbrev=7 "$REPO_URL" -b "$REPO_BRANCH" openwrt
+          cd openwrt
+          echo "SOURCE_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          git log --pretty=tformat:"%h" -n1 tools toolchain || echo "No toolchain history"
+
+      - name: Generate cache keys
+        id: cache-key
+        run: echo "build_period=$(date +'%Y-%m-%d')" >> "$GITHUB_OUTPUT"
+
+      - name: Restore toolchain cache
+        uses: klever1988/cachewrtbuild@54ed4fe2f7d8b5cfbc0b928c159266ee892c2d3d
+        with:
+          ccache: 'false'
+          prefix: ${{ github.workspace }}/openwrt
+          mixkey: ${{ env.OPENWRT_NAME }}-${{ env.DEVICE_TAG }}-${{ env.REPO_BRANCH }}
+
+      - name: Update base feed indexes
+        working-directory: ./openwrt
+        run: ./scripts/feeds update -a
+
+      - name: Load feeds and community packages
+        run: |
+          set -euo pipefail
+          chmod +x immortalwrt/*.sh
+          cd openwrt
+          "$GITHUB_WORKSPACE/$DIY_P1_SH"
+
+      - name: Load config
+        run: |
+          set -euo pipefail
+          [ -s "$CONFIG_FILE" ] || { echo "config file missing: $CONFIG_FILE" >&2; exit 1; }
+          cat "$CONFIG_FILE" > openwrt/.config
+          chmod +x immortalwrt/*.sh
+          cd openwrt
+          "$GITHUB_WORKSPACE/$DIY_P2_SH"
+
+      - name: Download the installation package
+        run: |
+          set -euo pipefail
+          cd openwrt
+          make defconfig
+          grep -qx 'CONFIG_TARGET_mediatek_filogic_DEVICE_bananapi_bpi-r4-poe=y' .config || {
+            echo 'target profile did not resolve to DEVICE_bananapi_bpi-r4-poe' >&2
+            exit 1
+          }
+          grep -qx 'CONFIG_PACKAGE_kmod-nvme=y' .config || {
+            echo 'kmod-nvme missing from the resolved configuration' >&2
+            exit 1
+          }
+          cp .config "$GITHUB_WORKSPACE/.config.resolved"
+          make download -j"$(nproc)" 2>&1
+          find dl -size -1024c -exec ls -l {} \;
+          find dl -size -1024c -exec rm -f {} \;
+
+      - name: Compile the firmware
+        id: compile
+        run: |
+          set -o pipefail
+          cd openwrt
+          echo "$(nproc) thread compile"
+          make -j"$(nproc)" || make -j"$(($(nproc)/2 + 1))" || make -j1 V=s
+          echo "date1=$(date +'%Y.%m.%d')" >> "$GITHUB_OUTPUT"
+          echo "status=success" >> "$GITHUB_OUTPUT"
+
+      - name: Inject the 8 GB preloader (DDR4 4BG)
+        if: steps.compile.outputs.status == 'success'
+        run: |
+          set -euo pipefail
+          python3 tools/patch-8g-bl2.py openwrt/bin/targets/mediatek/filogic
+          cd openwrt/bin/targets/mediatek/filogic
+          ls -l
+          echo "--- gate: the product must now carry the 4BG preloader"
+          for f in *.sdcard.img.gz *.emmc-img.bin *.snand-img.bin; do
+            [ -f "$f" ] || continue
+            case "$f" in
+              *.gz) zcat "$f" > /tmp/gate.img ;;
+              *) cp "$f" /tmp/gate.img ;;
+            esac
+            python3 -c "import sys;d=open(sys.argv[1],'rb').read();i=d.find(b'4BG');print('4BG marker at',i);sys.exit(0 if i>=0 else 1)" /tmp/gate.img
+            rm -f /tmp/gate.img
+          done
+
+      - name: Organize and Rename Files
+        id: organize
+        if: steps.compile.outputs.status == 'success'
+        run: |
+          set -euo pipefail
+          cd openwrt/bin/targets/mediatek/filogic
+          rm -rf packages *mt798* *.config *.buildinfo *.json sha256sums
+          cp "$GITHUB_WORKSPACE/.config.resolved" ./config.buildinfo
+          sha256sum * > SHA256SUMS-8g.txt
+          echo "FIRMWARE=$PWD" >> "$GITHUB_ENV"
+          echo "status=success" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the firmware to github
+        uses: actions/upload-artifact@v4
+        if: steps.organize.outputs.status == 'success'
+        with:
+          name: ${{ env.DEVICE_TAG }}_${{ steps.compile.outputs.date1 }}
+          path: ${{ env.FIRMWARE }}
+          retention-days: 30
+
+      - name: Generate release tags
+        id: tag
+        if: steps.organize.outputs.status == 'success' && github.event_name == 'workflow_dispatch' && inputs.publish
+        run: |
+          echo "release_tag=${{ steps.compile.outputs.date1 }}-${{ env.DEVICE_TAG }}" >> "$GITHUB_OUTPUT"
+          {
+            echo "ImmortalWrt 25.12 clean build — BPI-R4 2.5GE (PoE) 8 GB"
+            echo
+            echo "Source: $REPO_URL/commit/$SOURCE_SHA"
+            echo "Config: immortalwrt/mediatek/defconfig-25.12-poe-8g"
+            echo "BL2: vendor DDR4 4BG preloader (8 GB mapped)"
+            echo
+            echo "Flashing: sdcard.img.gz -> microSD (Etcher), DIP A=1 B=1"
+            echo "eMMC: emmc-img.bin -> /dev/mmcblk0, boot0 from emmc-boot0-8g.bin"
+          } > release.txt
+          echo "status=success" >> "$GITHUB_OUTPUT"
+
+      - name: Publish to release
+        uses: softprops/action-gh-release@v2
+        if: steps.tag.outputs.status == 'success'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          files: ${{ env.FIRMWARE }}/*
+          name: ${{ steps.tag.outputs.release_tag }}
+          tag_name: ${{ steps.tag.outputs.release_tag }}
+          body_path: release.txt

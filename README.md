@@ -1,10 +1,10 @@
 # BananaPi R4 Firmware
 
 ## Tips
-* Default Gateway: 192.168.2.1
-* Default Password: password
-* Support BRI-R4-NIC-BE14 Model
-* Support MTK-HNAT
+* 默认地址: 192.168.2.1
+* 默认密码: password
+* 支持 BRI-R4-NIC-BE14 Model
+* 支持 MTK-HNAT
 
 ## References
 * https://github.com/immortalwrt/immortalwrt

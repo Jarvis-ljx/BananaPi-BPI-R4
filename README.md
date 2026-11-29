@@ -1,5 +1,5 @@
 # BananaPi R4 Firmware
-
+本固件为bpi-r4 8G内存 2.5G电口主板专用，其它R4主板不适用。
 ## Tips
 * 默认地址: 192.168.2.1
 * 默认密码: password

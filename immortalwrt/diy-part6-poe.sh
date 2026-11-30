@@ -26,7 +26,10 @@ configure_official_25_12() {
         'CONFIG_TARGET_mediatek_filogic=y' \
         'CONFIG_PACKAGE_kmod-mt7996e=y' \
         'CONFIG_PACKAGE_kmod-mt7990-firmware=y' \
-        'CONFIG_PACKAGE_kmod-nvme=y'; do
+        'CONFIG_PACKAGE_kmod-nvme=y' \
+        'CONFIG_PACKAGE_kmod-mhi-pci-generic=y' \
+        'CONFIG_PACKAGE_kmod-mhi-wwan-ctrl=y' \
+        'CONFIG_PACKAGE_kmod-mhi-net=y'; do
         grep -qxF "$required" .config || {
             echo "BPI-R4 PoE profile lost a required setting: $required" >&2
             return 1
@@ -42,6 +45,13 @@ esac
 
 # LAN IP 192.168.1.1 -> 192.168.2.1, same as upstream
 sed -i 's/192.168.1.1/192.168.2.1/g' package/base-files/files/bin/config_generate
+
+# The helloworld feed ships its own tuic-client whose upstream tarball is gone
+# (all mirrors return 404 since 2026-11-30), and it shadows the core-feed copy.
+# tuic-client is not required by any selected luci app (ssr-plus builds with
+# INCLUDE_Tuic_Client=n), so drop the duplicate directory and keep the build
+# tree from picking it up at any later stage.
+rm -rf package/community/helloworld/tuic-client package/community/helloworld/tuic-server
 
 validate_and_apply_mt76_patch() {
     local patch_file="$1"

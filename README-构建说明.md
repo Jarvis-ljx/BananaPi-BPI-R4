@@ -106,3 +106,16 @@ ls /dev/nvme0n1                                  # 插了 NVMe 应能看到
 
 BL2 只在上电瞬间由 BootROM 读取，写坏不会变砖：把卡插回读卡器，重刷任意一份原镜像即可。
 eMMC 场景同理 —— 重新 `dd` 整盘镜像，或从 SD 卡启动后重写 boot0。
+
+---
+
+## 八、v3 变更（2026.12.01，参照 AndreasCaliban BPI-R4-8P 指南）
+
+| 变更 | 原因 |
+|---|---|
+| `CONFIG_PACKAGE_mmc-utils=y` | 指南的 eMMC 8G 流程靠 `mmc bootpart enable 1 1 /dev/mmcblk0`；之前镜像里没有 `mmc` 命令，用户拿到 `emmc-boot0-8g.bin` 也切不过去 |
+| `CONFIG_PACKAGE_cfdisk=y` | 指南用 `cfdisk /dev/mmcblk0p5` 扩根分区；之前只有 `parted`，没有 cfdisk 的交互界面 |
+| `CONFIG_PACKAGE_kmod-fs-f2fs=y` | 镜像里早就有 `mkf2fs`/`f2fsck`，却没有 f2fs 内核模块，格式化完挂不上 |
+| mt7996 tx_power 补丁守卫 | 该补丁（Zero-EEPROM 功率修复）ImmortalWrt 25.12 分支**已自带**，之前的差异分析有误；现加守卫：一旦上游移除就自动补回仓库副本，并保证构建不会悄悄丢掉它 |
+
+`diy-part6-poe.sh` 里 `configure` 阶段的硬门已同步加上这三项，缺失时约 7 分钟内失败，不会跑到 5 小时后才红。

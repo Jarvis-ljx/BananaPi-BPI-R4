@@ -29,7 +29,10 @@ configure_official_25_12() {
         'CONFIG_PACKAGE_kmod-nvme=y' \
         'CONFIG_PACKAGE_kmod-mhi-pci-generic=y' \
         'CONFIG_PACKAGE_kmod-mhi-wwan-ctrl=y' \
-        'CONFIG_PACKAGE_kmod-mhi-net=y'; do
+        'CONFIG_PACKAGE_kmod-mhi-net=y' \
+        'CONFIG_PACKAGE_mmc-utils=y' \
+        'CONFIG_PACKAGE_cfdisk=y' \
+        'CONFIG_PACKAGE_kmod-fs-f2fs=y'; do
         grep -qxF "$required" .config || {
             echo "BPI-R4 PoE profile lost a required setting: $required" >&2
             return 1
@@ -80,3 +83,30 @@ MT76_PATCH="1007-mt76-makefile-wed-enable.patch"
 
 validate_and_apply_mt76_patch \
   "$GITHUB_WORKSPACE/patches/filogic/mt76/$MT76_PATCH"
+
+# BPI-R4-NIC-BE14 modules ship with EEPROM tx_power tables filled with zeros
+# for 2.4/5 GHz, which caps the radios far below their rated power. immortalwrt
+# already carries the fix (patches/100-wifi-mt76-mt7996-Use-tx_power-from-default-fw-if-EEP.patch);
+# this guard keeps the fix from silently disappearing on a future branch bump,
+# and falls back to our own copy if upstream ever drops it.
+ensure_mt7996_tx_power_patch() {
+    local patch_dir='package/kernel/mt76/patches'
+    local fallback="$GITHUB_WORKSPACE/patches/filogic/mt76/1008-mt76-mt7996-tx-power-from-default-fw.patch"
+
+    if grep -rqs 'eeprom_fixup_tx_power' "$patch_dir" 2>/dev/null; then
+        echo '[DIY] mt7996 Zero-EEPROM tx_power fix inherited from immortalwrt'
+        return 0
+    fi
+
+    [ -f "$fallback" ] || {
+        echo 'mt7996 tx_power fix missing upstream and no fallback patch in repo' >&2
+        return 1
+    }
+
+    mkdir -p "$patch_dir"
+    perl -0pi -e 's/\r\n/\n/g; s/\r/\n/g' "$fallback"
+    cp "$fallback" "$patch_dir/100-wifi-mt76-mt7996-Use-tx_power-from-default-fw-if-EEP.patch"
+    echo '[DIY] restored the mt7996 Zero-EEPROM tx_power fix from the repo copy'
+}
+
+ensure_mt7996_tx_power_patch

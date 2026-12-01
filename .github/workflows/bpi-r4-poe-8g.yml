@@ -188,7 +188,7 @@ jobs:
         id: tag
         if: steps.organize.outputs.status == 'success' && github.event_name == 'workflow_dispatch' && inputs.publish
         run: |
-          echo "release_tag=${{ steps.compile.outputs.date1 }}-${{ env.DEVICE_TAG }}" >> "$GITHUB_OUTPUT"
+          echo "release_tag=${{ steps.compile.outputs.date1 }}-${{ env.DEVICE_TAG }}-${SOURCE_SHA:0:7}" >> "$GITHUB_OUTPUT"
           DATE1="${{ steps.compile.outputs.date1 }}"
           cd "$FIRMWARE"
           KVER=$(awk '/^kmod-nvme /{print $3}' *.manifest | tail -n1 | sed 's/-r[0-9]*$//')

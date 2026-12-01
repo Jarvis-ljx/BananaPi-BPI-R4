@@ -165,6 +165,11 @@ jobs:
         run: |
           set -euo pipefail
           cd openwrt/bin/targets/mediatek/filogic
+          for f in *.sdcard.img.gz *.squashfs-sysupgrade.itb; do
+            [ -f "$f" ] || { echo "missing release artifact: $f" >&2; exit 1; }
+          done
+          ls *-initramfs-kernel.bin >/dev/null 2>&1 || { echo 'initramfs-kernel.bin was not produced' >&2; exit 1; }
+          ls *.tar.gz >/dev/null 2>&1 || { echo 'rootfs tarball was not produced' >&2; exit 1; }
           rm -rf packages *mt798* *.config *.buildinfo *.json sha256sums
           cp "$GITHUB_WORKSPACE/.config.resolved" ./config.buildinfo
           sha256sum * > SHA256SUMS-8g.txt
@@ -184,16 +189,66 @@ jobs:
         if: steps.organize.outputs.status == 'success' && github.event_name == 'workflow_dispatch' && inputs.publish
         run: |
           echo "release_tag=${{ steps.compile.outputs.date1 }}-${{ env.DEVICE_TAG }}" >> "$GITHUB_OUTPUT"
+          DATE1="${{ steps.compile.outputs.date1 }}"
+          cd "$FIRMWARE"
+          KVER=$(awk '/^kmod-nvme /{print $3}' *.manifest | tail -n1 | sed 's/-r[0-9]*$//')
           {
-            echo "ImmortalWrt 25.12 clean build — BPI-R4 2.5GE (PoE) 8 GB"
+            echo "# ImmortalWrt 25.12 — Banana Pi BPI-R4 2.5GE (PoE) 8 GB"
             echo
-            echo "Source: $REPO_URL/commit/$SOURCE_SHA"
-            echo "Config: immortalwrt/mediatek/defconfig-25.12-poe-8g"
-            echo "BL2: vendor DDR4 4BG preloader (8 GB mapped)"
+            echo "信息结构参照 openwrt.ai 该板型发布页：型号、平台、分支、内核、生成日期、默认后台，以及每个文件的用途。"
             echo
-            echo "Flashing: sdcard.img.gz -> microSD (Etcher), DIP A=1 B=1"
-            echo "eMMC: emmc-img.bin -> /dev/mmcblk0, boot0 from emmc-boot0-8g.bin"
-          } > release.txt
+            echo "| 型号 | 平台 | 分支 | 内核 | 生成日期 |"
+            echo "|---|---|---|---|---|"
+            printf '| Bananapi BPi-R4 2.5GE (PoE) | mediatek/filogic | 25.12-SNAPSHOT | %s | %s |\n' "$KVER" "$DATE1"
+            echo
+            echo "**默认后台**：http://192.168.2.1 （root，无密码，首次登录请立即设置）"
+            echo
+            echo "**源码**：$REPO_URL/commit/$SOURCE_SHA"
+            echo
+            echo "**8 GB 内存**：vendor DDR4 4BG preloader，已注入 SD / eMMC / SPI-NAND；串口应出现 \`DRAM: 8 GiB\` 与 \`EMI: DDR4 4BG mode\`"
+            echo
+            echo "## 下载镜像"
+            echo
+            echo "| 文件 | 用途 |"
+            echo "|---|---|"
+            for f in *; do
+              case "$f" in
+                *-sdcard.img.gz) echo "| \`$f\` | 刷 microSD（Etcher / dd），DIP A=1 B=1 |" ;;
+                *-squashfs-sysupgrade.itb) echo "| \`$f\` | 已有系统内 sysupgrade 升级 |" ;;
+                *-initramfs-kernel.bin) echo "| \`$f\` | 内存根文件系统，首次安装 / 救援 / 写 eMMC |" ;;
+                *.tar.gz) echo "| \`$f\` | 根文件系统打包，供 Docker / LXC 使用 |" ;;
+                *-emmc-preloader.bin) echo "| \`$f\` | eMMC 的 preloader |" ;;
+                *-emmc-gpt.bin) echo "| \`$f\` | eMMC 的 GPT 分区表 |" ;;
+                *-emmc-bl31-uboot.fip) echo "| \`$f\` | eMMC 的 BL31 + U-Boot |" ;;
+                *-snand-preloader.bin) echo "| \`$f\` | SPI-NAND 的 preloader |" ;;
+                *-snand-bl31-uboot.fip) echo "| \`$f\` | SPI-NAND 的 BL31 + U-Boot |" ;;
+                emmc-boot0-8g.bin) echo "| \`$f\` | 8 GB eMMC 启动分区镜像，写入 /dev/mmcblk0boot0 |" ;;
+                *.manifest) echo "| \`$f\` | 包清单：可核对 mmc-utils / cfdisk / kmod-fs-f2fs / MHI / QMI |" ;;
+                config.buildinfo) echo "| \`$f\` | 实际生效的构建配置 |" ;;
+                SHA256SUMS-8g.txt) echo "| \`$f\` | 全部产物的 SHA256 |" ;;
+              esac
+            done
+            echo
+            echo "## 安装"
+            echo
+            echo "1. **microSD（首刷推荐）**：解压 \`*-sdcard.img.gz\` 写入卡，DIP 开关 A=1 B=1，插卡上电。"
+            echo "2. **eMMC**：从 SD 或 initramfs 启动后执行："
+            echo
+            echo '   ```sh'
+            echo '   echo 0 > /sys/block/mmcblk0boot0/force_ro'
+            echo '   dd if=emmc-boot0-8g.bin of=/dev/mmcblk0boot0 bs=1M'
+            echo '   mmc bootpart enable 1 1 /dev/mmcblk0'
+            echo '    ```'
+            echo
+            echo "   然后写入分区镜像，用 \`cfdisk /dev/mmcblk0\` 扩展根分区。"
+            echo "3. **救援**：\`*-initramfs-kernel.bin\` 可由 U-Boot 直接启动，用于修复 eMMC / SPI-NAND。"
+            echo
+            echo "## 校验"
+            echo
+            echo '```'
+            cat SHA256SUMS-8g.txt
+            echo '```'
+          } > "$GITHUB_WORKSPACE/release.txt"
           echo "status=success" >> "$GITHUB_OUTPUT"
 
       - name: Publish to release

@@ -119,3 +119,10 @@ eMMC 场景同理 —— 重新 `dd` 整盘镜像，或从 SD 卡启动后重写
 | mt7996 tx_power 补丁守卫 | 该补丁（Zero-EEPROM 功率修复）ImmortalWrt 25.12 分支**已自带**，之前的差异分析有误；现加守卫：一旦上游移除就自动补回仓库副本，并保证构建不会悄悄丢掉它 |
 
 `diy-part6-poe.sh` 里 `configure` 阶段的硬门已同步加上这三项，缺失时约 7 分钟内失败，不会跑到 5 小时后才红。
+
+## 九、v4 变更（发布格式对齐 openwrt.ai）
+
+- `CONFIG_TARGET_ROOTFS_INITRAMFS=y` → 产出 `*-initramfs-kernel.bin`（首次安装 / 救援 / 写 eMMC）
+- `CONFIG_TARGET_ROOTFS_TARGZ=y` → 产出 `*-rootfs.tar.gz`（Docker / LXC 用根文件系统）
+- Release 说明改为参考页结构：型号/平台/分支/内核/生成日期表、默认后台与密码、每个文件的用途表、安装步骤、SHA256 清单
+- `Organize and Rename Files` 增加产物存在性门禁：缺少 initramfs 或 rootfs.tar.gz 直接失败，不会发出残缺的 Release

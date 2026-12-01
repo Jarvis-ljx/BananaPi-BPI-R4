@@ -24,6 +24,8 @@ configure_official_25_12() {
 
     for required in \
         'CONFIG_TARGET_mediatek_filogic=y' \
+        'CONFIG_TARGET_ROOTFS_INITRAMFS=y' \
+        'CONFIG_TARGET_ROOTFS_TARGZ=y' \
         'CONFIG_PACKAGE_kmod-mt7996e=y' \
         'CONFIG_PACKAGE_kmod-mt7990-firmware=y' \
         'CONFIG_PACKAGE_kmod-nvme=y' \

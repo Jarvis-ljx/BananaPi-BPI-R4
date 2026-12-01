@@ -51,6 +51,17 @@ esac
 # LAN IP 192.168.1.1 -> 192.168.2.1, same as upstream
 sed -i 's/192.168.1.1/192.168.2.1/g' package/base-files/files/bin/config_generate
 
+# Enabling CONFIG_TARGET_ROOTFS_INITRAMFS makes the stock BPI-R4 sdcard recipe
+# stuff initramfs-recovery.itb into the 12M-44M install area with
+# `check-size 44m`. With a full rootfs that itb is ~182 MB, so the image build
+# dies. Rename the standalone output to -initramfs-kernel.bin (the name used on
+# the openwrt.ai page) and drop the embedding stage, keeping the SD layout (and
+# therefore the 8 GB injection offsets) byte-for-byte unchanged.
+python3 "$GITHUB_WORKSPACE/tools/patch-bpi-r4-initramfs.py" || {
+    echo 'failed to adapt the BPI-R4 initramfs image recipe' >&2
+    exit 1
+}
+
 # The helloworld feed ships its own tuic-client whose upstream tarball is gone
 # (all mirrors return 404 since 2026-11-30), and it shadows the core-feed copy.
 # tuic-client is not required by any selected luci app (ssr-plus builds with

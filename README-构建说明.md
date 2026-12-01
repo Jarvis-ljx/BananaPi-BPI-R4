@@ -126,3 +126,5 @@ eMMC 场景同理 —— 重新 `dd` 整盘镜像，或从 SD 卡启动后重写
 - `CONFIG_TARGET_ROOTFS_TARGZ=y` → 产出 `*-rootfs.tar.gz`（Docker / LXC 用根文件系统）
 - Release 说明改为参考页结构：型号/平台/分支/内核/生成日期表、默认后台与密码、每个文件的用途表、安装步骤、SHA256 清单
 - `Organize and Rename Files` 增加产物存在性门禁：缺少 initramfs 或 rootfs.tar.gz 直接失败，不会发出残缺的 Release
+- 	ools/patch-bpi-r4-initramfs.py：把 initramfs 改为独立产物 *-initramfs-kernel.bin，并从 SD 镜像配方里移除 12M–44M 的 ppend-image-stage initramfs-recovery.itb | check-size 44m（完整 rootfs 的 recovery itb 约 182MB，会撑爆 20M 的 install 分区），SD 分区偏移与 8G 注入窗口保持不变
+- 为什么不能原样开 INITRAMFS：见上一行，原配方在 v4 首轮构建里直接报 	oo big: 194314240 > 46137344 后链式失败

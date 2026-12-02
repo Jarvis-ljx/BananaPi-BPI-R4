@@ -13,10 +13,8 @@ on:
         description: 'Create a GitHub release'
         type: boolean
         default: true
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/bpi-r4-poe-8g.yml'
+  # No push trigger on purpose: a 5 hour build must never be fired by a config
+  # tweak. Every build is a deliberate `workflow_dispatch` with publish=true.
 
 permissions:
   actions: write
@@ -149,7 +147,8 @@ jobs:
           cd openwrt/bin/targets/mediatek/filogic
           ls -l
           echo "--- gate: the product must now carry the 4BG preloader"
-          for f in *.sdcard.img.gz *.emmc-img.bin *.snand-img.bin; do
+          ls *-sdcard.img.gz >/dev/null 2>&1 || { echo 'no sdcard image produced, cannot verify the 4BG preloader' >&2; exit 1; }
+          for f in *-sdcard.img.gz *-emmc-img.bin *-snand-img.bin; do
             [ -f "$f" ] || continue
             case "$f" in
               *.gz) zcat "$f" > /tmp/gate.img ;;
@@ -165,7 +164,9 @@ jobs:
         run: |
           set -euo pipefail
           cd openwrt/bin/targets/mediatek/filogic
-          for f in *.sdcard.img.gz *.squashfs-sysupgrade.itb; do
+          # device names with hyphens give "...-poe-sdcard.img.gz", so the separators
+          # are dashes, not dots: "*.sdcard.img.gz" would never match.
+          for f in *-sdcard.img.gz *-squashfs-sysupgrade.itb; do
             [ -f "$f" ] || { echo "missing release artifact: $f" >&2; exit 1; }
           done
           ls *-initramfs-kernel.bin >/dev/null 2>&1 || { echo 'initramfs-kernel.bin was not produced' >&2; exit 1; }

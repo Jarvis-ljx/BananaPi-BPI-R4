@@ -1,0 +1,55 @@
+name: publish-artifact
+
+# Publish a firmware artifact from an existing build run without rebuilding.
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Actions run id that holds the firmware artifact
+        required: true
+      artifact_name:
+        description: Artifact name to download
+        required: true
+      tag:
+        description: Release tag
+        required: true
+      body_file:
+        description: Release notes path inside the repo
+        required: false
+        default: release-v5.txt
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    steps:
+    - name: Check out the project branch
+      uses: actions/checkout@v6.0.2
+
+    - name: Download the firmware artifact
+      uses: actions/download-artifact@v5
+      with:
+        name: ${{ inputs.artifact_name }}
+        run-id: ${{ inputs.run_id }}
+        github-token: ${{ secrets.GITHUB_TOKEN }}
+        path: firmware
+
+    - name: List and checksum the payload
+      run: |
+        ls -lh firmware
+        ( cd firmware && sha256sum * > SHA256SUMS.txt )
+        cat firmware/SHA256SUMS.txt
+
+    - name: Publish to release
+      uses: softprops/action-gh-release@v3
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      with:
+        files: firmware/*
+        name: ${{ inputs.tag }}
+        tag_name: ${{ inputs.tag }}
+        body_path: ${{ inputs.body_file }}
+        fail_on_unmatched_files: true

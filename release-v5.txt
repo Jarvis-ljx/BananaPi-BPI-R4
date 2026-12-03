@@ -1,0 +1,11 @@
+📥 BPI-R4 2.5GE（PoE）· 8 GB · ImmortalWrt 25.12 · 厂商 mtwifi 驱动栈（v5）
+
+- 目标：mediatek/filogic_a73，设备 bananapi_bpi-r4-poe（DEVICE_MODEL: BPi-R4 2.5GE）
+- 无线：MediaTek mtwifi 厂商栈（kmod-mt_wifi7 / kmod-mt_hwifi / mt7990 / mt7991 / mt_wifi_osal），WEXT 模式 + mtwifi-cfg + wifi-scripts + LuCI mtwifi-cfg；MTK_WIFI7_LED_CONTROL=y，模块指示灯由厂商驱动接管
+- 卸载：NPU + HNAT（kmod-npu*、mtk-npu-tunnel、luci-app-turboacc-mtk、luci-app-hqos-mtk）
+- DDR：Sinovoip 8 GB（DDR4 4BG）preloader 已写入 sdcard / emmc / snand 三处 BL2 与 emmc-boot0-8g.bin
+- 分区：标准 SD GPT，recovery 12–44 MiB 内嵌最小恢复系统，production 起始 64 MiB
+- 源码：MedyMa/immortalwrt-mt798x-25.12 @ main；构建提交 Jarvis-ljx/BananaPi-BPI-R4 af0facf
+- 构建：Actions run 47059586661，2026-12-03；SD 恢复链、GPT、FIT 哈希均通过校验
+
+刷写提示：`sdcard.img.gz` 解压后写入 SD 卡（推荐 Balena Etcher 或 `dd of=/dev/sdX bs=4M`），上电后默认 LAN 192.168.2.1。

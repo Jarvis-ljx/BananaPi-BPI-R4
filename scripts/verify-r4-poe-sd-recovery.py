@@ -45,7 +45,8 @@ def read_partitions(sd):
     return parts
 
 
-def verify_sd(card, fit):
+def verify_sd(card):
+    """Validate GPT/U-Boot/recovery layout and return the embedded recovery FIT."""
     mib = 1024 * 1024
     with gzip.open(card, "rb") as sd:
         parts = read_partitions(sd)
@@ -57,12 +58,16 @@ def verify_sd(card, fit):
         require(any(line.startswith(b"boot_recovery=") and
                     b"sdmmc_read_recovery && bootm $loadaddr#$bootconf#$bootconf_sd " in line
                     for line in env), "SD U-Boot does not select the SD overlay for local recovery")
-        size = fit.stat().st_size
-        require(0 < size <= 32 * mib, "recovery FIT does not fit")
-        sd.seek(parts["recovery"][0])
-        require(sd.read(size) == fit.read_bytes(), "embedded recovery differs from the published FIT")
+        start, end = parts["recovery"]
+        sd.seek(start)
+        embedded = sd.read(end - start)
+        require(0 < len(embedded) <= 32 * mib, "recovery FIT does not fit")
+        require(embedded[:4] == b"\xd0\x0d\xfe\xed", "recovery FIT magic")
         sd.seek(parts["production"][0])
         require(sd.read(4) == b"\xd0\x0d\xfe\xed", "production FIT magic")
+        padded = embedded.rstrip(b"\x00")
+        require(padded and padded[:4] == b"\xd0\x0d\xfe\xed", "recovery FIT payload missing")
+    return padded
 
 
 def check_cpio(blob):
@@ -128,8 +133,19 @@ def main():
     card = Path(sys.argv[1])
     suffix = "-sdcard.img.gz"
     require(card.name.endswith(suffix), f"unexpected image name {card.name}")
-    fit = card.with_name(card.name.removesuffix(suffix) + "-initramfs-recovery.itb")
-    verify_sd(card, fit)
+    embedded = verify_sd(card)
+
+    standalone = card.with_name(card.name.removesuffix(suffix) + "-initramfs-recovery.itb")
+    if standalone.exists():
+        data = standalone.read_bytes()
+        require(embedded == data, "embedded recovery differs from the published FIT")
+        fit = standalone
+    else:
+        # The recovery FIT stays a build intermediate on this target line; read it
+        # straight out of the card so the gate still covers its payload.
+        fit = Path(tempfile.mkdtemp()) / "initramfs-recovery.itb"
+        fit.write_bytes(embedded)
+
     with tempfile.TemporaryDirectory() as work:
         verify_fit(fit, Path(work))
     print(f"{card.name}: SD U-Boot, GPT, recovery image, SD overlay and recovery tools verified")

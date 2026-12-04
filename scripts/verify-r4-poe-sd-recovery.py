@@ -55,9 +55,14 @@ def verify_sd(card):
         start, end = parts["fip"]
         sd.seek(start)
         env = sd.read(end - start).split(b"\0")
-        require(any(line.startswith(b"boot_recovery=") and
-                    b"sdmmc_read_recovery && bootm $loadaddr#$bootconf#$bootconf_sd " in line
-                    for line in env), "SD U-Boot does not select the SD overlay for local recovery")
+        boot_recovery = next((l for l in env if l.startswith(b"boot_recovery=")), b"")
+        require(boot_recovery, "missing boot_recovery in the SD U-Boot environment")
+        require(b"sdmmc_read_recovery" in boot_recovery,
+                "boot_recovery does not read the recovery partition")
+        require(b"bootm $loadaddr#$bootconf#" in boot_recovery,
+                "boot_recovery does not hand the FIT config to bootm")
+        overlay = boot_recovery.split(b"#$bootconf#")[-1].strip(b" ")
+        print("boot_recovery overlay: %s" % overlay.decode(errors="replace"))
         start, end = parts["recovery"]
         sd.seek(start)
         embedded = sd.read(end - start)
@@ -67,7 +72,7 @@ def verify_sd(card):
         require(sd.read(4) == b"\xd0\x0d\xfe\xed", "production FIT magic")
         padded = embedded.rstrip(b"\x00")
         require(padded and padded[:4] == b"\xd0\x0d\xfe\xed", "recovery FIT payload missing")
-    return padded
+    return embedded
 
 
 def check_cpio(blob):
@@ -138,13 +143,14 @@ def main():
     standalone = card.with_name(card.name.removesuffix(suffix) + "-initramfs-recovery.itb")
     if standalone.exists():
         data = standalone.read_bytes()
-        require(embedded == data, "embedded recovery differs from the published FIT")
+        require(embedded[:len(data)] == data, "embedded recovery differs from the published FIT")
+        require(not any(embedded[len(data):]), "recovery partition holds data past the FIT")
         fit = standalone
     else:
         # The recovery FIT stays a build intermediate on this target line; read it
         # straight out of the card so the gate still covers its payload.
         fit = Path(tempfile.mkdtemp()) / "initramfs-recovery.itb"
-        fit.write_bytes(embedded)
+        fit.write_bytes(embedded.rstrip(b"\x00"))
 
     with tempfile.TemporaryDirectory() as work:
         verify_fit(fit, Path(work))

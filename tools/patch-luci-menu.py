@@ -166,15 +166,18 @@ def main():
 
         data = transform(data)
         seen.update(data.keys())
+
+        # An emptied fragment still has to be a valid file: several packages
+        # install their menu JSON through an explicit copy, and a missing file
+        # fails the package build.
         if not data:
-            path.unlink()
-            changed += 1
-            continue
-        if json.dumps(data, ensure_ascii=False, indent="\t") + "\n" != path.read_text(encoding="utf-8"):
+            data = collections.OrderedDict()
+
+        text = json.dumps(data, ensure_ascii=False, indent="\t") + "\n"
+        if text != path.read_text(encoding="utf-8"):
             changed += 1
             with path.open("w", encoding="utf-8") as fh:
-                json.dump(data, fh, ensure_ascii=False, indent="\t")
-                fh.write("\n")
+                fh.write(text)
 
     missing = [k for k in ORDERS if k not in seen]
 

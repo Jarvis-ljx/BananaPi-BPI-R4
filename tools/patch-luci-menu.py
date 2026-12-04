@@ -13,6 +13,11 @@ Rules, all keyed on the menu path rather than on file names:
   * the fan control page lives under ``admin/system/fan``
   * the Network pages carry a fixed, collision free order
 
+A file counts as a menu definition when it parses as a JSON object holding at
+least one ``admin/...`` key, so packages that ship their menu fragment outside
+``menu.d`` (the vendor MTK parent lives in ``files/luci-app-mtk.json``) are
+caught as well.
+
 Usage:
     patch-luci-menu.py            apply the rewrite in place
     patch-luci-menu.py --check    verify the tree already looks right
@@ -27,6 +32,7 @@ OLD_PARENT = "admin/mtk"
 NEW_PARENT = "admin/network"
 FAN_FROM = "admin/network/fan"
 FAN_TO = "admin/system/fan"
+MAX_BYTES = 256 * 1024
 
 ORDERS = {
     "admin/network/network": 10,
@@ -47,13 +53,36 @@ ORDERS = {
 ROOTS = ("package", "feeds", "target")
 
 
-def menu_files(root):
+def candidate_files(root):
     for base in ROOTS:
         start = Path(root) / base
         if not start.exists():
             continue
-        for path in sorted(start.rglob("menu.d/*.json")):
+        for path in sorted(start.rglob("*.json")):
+            try:
+                if not path.is_file() or path.stat().st_size > MAX_BYTES:
+                    continue
+            except OSError:
+                continue
             yield path
+
+
+def load_menu(path):
+    """Return the menu mapping, or None when this file is not a menu fragment."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    if '"admin' not in text:
+        return None
+    try:
+        data = json.loads(text, object_pairs_hook=collections.OrderedDict)
+    except json.JSONDecodeError as exc:
+        print(f"WARNING: {path} looks like a menu but is not valid JSON ({exc})", file=sys.stderr)
+        return None
+    if not isinstance(data, dict) or not any(k.startswith("admin") for k in data):
+        return None
+    return data
 
 
 def is_alias(node):
@@ -119,14 +148,12 @@ def main():
     bad = []
     seen = set()
 
-    for path in menu_files(root):
-        files += 1
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"),
-                              object_pairs_hook=collections.OrderedDict)
-        except json.JSONDecodeError as exc:
-            print(f"WARNING: {path} is not valid JSON ({exc}); left untouched", file=sys.stderr)
+    for path in candidate_files(root):
+        data = load_menu(path)
+        if data is None:
             continue
+
+        files += 1
 
         if check_only:
             seen.update(data.keys())
@@ -151,12 +178,14 @@ def main():
 
     missing = [k for k in ORDERS if k not in seen]
 
-    print(f"menu.d files: {files}, updated: {changed}")
+    print(f"menu files: {files}, updated: {changed}")
     if missing:
         print("Network pages absent from this tree: " + ", ".join(missing))
 
     if bad:
-        print(f"{label}: " + ", ".join(sorted(set(bad))), file=sys.stderr)
+        print("stale menu paths: " + ", ".join(sorted(set(bad))), file=sys.stderr)
+        return 1
+
     return 0
 
 

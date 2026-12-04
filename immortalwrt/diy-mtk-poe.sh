@@ -378,3 +378,5 @@ sed -i 's/192.168.6.1/192.168.2.1/g' package/base-files/files/bin/config_generat
 ###############################################################################
 echo "[poe] enabling the minimal SD recovery profile for bananapi_bpi-r4-poe"
 python3 "$GITHUB_WORKSPACE/tools/patch-mtk-poe.py"
+echo "[menu] folding the MTK menu into Network and pinning the page order"
+python3 "$GITHUB_WORKSPACE/tools/patch-luci-menu.py"

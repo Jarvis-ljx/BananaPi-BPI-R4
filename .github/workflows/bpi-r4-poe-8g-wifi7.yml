@@ -134,6 +134,10 @@ jobs:
           echo 'Independent router status package is missing from the resolved firmware configuration' >&2
           exit 1
         }
+        python3 "$GITHUB_WORKSPACE/tools/patch-luci-menu.py" --check || {
+          echo 'LuCI still exposes the vendor MTK parent or the Network page order drifted' >&2
+          exit 1
+        }
         cat .config
         make -j"$(nproc)" --eval='download: private .SHELLFLAGS := -ec' download
         find dl -size -1024c -exec ls -l {} \;

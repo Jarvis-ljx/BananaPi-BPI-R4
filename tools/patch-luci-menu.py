@@ -181,18 +181,25 @@ def patch_lua_orders(root, check_only):
     entries = lua_network_entries(root)
 
     tail = TAIL_ORDER
-    plan = {}
-    for path, lineno, page, order in sorted(entries, key=lambda e: (e[0].as_posix(), e[2])):
+    targets = {}
+    for path, lineno, page, order in sorted(entries, key=lambda e: (e[2], e[0].as_posix())):
+        if page in targets:
+            continue
         if page in ORDERS:
-            want = ORDERS[page]
+            targets[page] = ORDERS[page]
         elif order in pinned:
             while tail in pinned:
                 tail += 1
-            want = tail
+            targets[page] = tail
             tail += 1
         else:
-            want = order
-        plan[(path, lineno)] = (page, order, want)
+            targets[page] = order
+
+    # One page can be registered from several copies of the same app in the
+    # tree; every copy has to agree, which is why the target is per page.
+    plan = {}
+    for path, lineno, page, order in entries:
+        plan[(path, lineno)] = (page, order, targets[page])
 
     bad = []
     for (path, lineno), (page, order, want) in plan.items():

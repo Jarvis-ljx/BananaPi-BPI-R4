@@ -12,11 +12,16 @@ Rules, all keyed on the menu path rather than on file names:
     end up aliasing itself, and follows the move otherwise
   * the fan control page lives under ``admin/system/fan``
   * the Network pages carry a fixed, collision free order
+  * legacy Lua controllers that register a Network page get an order that does
+    not collide with the pinned ones (``luci-app-socat`` hardcodes 100, which
+    is the same value as "Network Acceleration" and lands the page in the
+    middle of the list)
 
 A file counts as a menu definition when it parses as a JSON object holding at
 least one ``admin/...`` key, so packages that ship their menu fragment outside
 ``menu.d`` (the vendor MTK parent lives in ``files/luci-app-mtk.json``) are
-caught as well.
+caught as well.  ``luasrc/controller/*.lua`` files are scanned separately for
+``entry({"admin", "network", ...})`` calls.
 
 Usage:
     patch-luci-menu.py            apply the rewrite in place
@@ -24,6 +29,7 @@ Usage:
 """
 
 import json
+import re
 import sys
 import collections
 from pathlib import Path
@@ -51,6 +57,9 @@ ORDERS = {
 }
 
 ROOTS = ("package", "feeds", "target")
+TAIL_ORDER = 140
+
+ENTRY_RE = re.compile(r'entry\(\s*\{"admin",\s*"network",\s*"([^"]+)"\}.*,\s*(\d+)\s*\)')
 
 
 def candidate_files(root):
@@ -137,6 +146,87 @@ def stale_keys(data):
     return [k for k in data if k == OLD_PARENT or k.startswith(OLD_PARENT + "/")]
 
 
+def lua_controllers(root):
+    """Yield the LuCI Lua controllers that may register a Network page."""
+    for base in ("feeds", "package"):
+        start = Path(root) / base
+        if not start.exists():
+            continue
+        for path in sorted(start.rglob("controller/*.lua")):
+            try:
+                if path.is_file() and path.stat().st_size <= MAX_BYTES:
+                    yield path
+            except OSError:
+                continue
+
+
+def lua_network_entries(root):
+    """Return [(path, lineno, page, order)] for admin/network entries in Lua."""
+    found = []
+    for path in lua_controllers(root):
+        try:
+            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        for lineno, line in enumerate(lines, 1):
+            match = ENTRY_RE.search(line)
+            if match:
+                found.append((path, lineno, match.group(1), int(match.group(2))))
+    return found
+
+
+def patch_lua_orders(root, check_only):
+    """Give legacy Network entries orders that do not collide with ORDERS."""
+    pinned = set(ORDERS.values())
+    entries = lua_network_entries(root)
+
+    tail = TAIL_ORDER
+    plan = {}
+    for path, lineno, page, order in sorted(entries, key=lambda e: (e[0].as_posix(), e[2])):
+        if page in ORDERS:
+            want = ORDERS[page]
+        elif order in pinned:
+            while tail in pinned:
+                tail += 1
+            want = tail
+            tail += 1
+        else:
+            want = order
+        plan[(path, lineno)] = (page, order, want)
+
+    bad = []
+    for (path, lineno), (page, order, want) in plan.items():
+        if order == want:
+            continue
+        bad.append(f"{path}:{lineno}: admin/network/{page} order {order} != {want}")
+
+    if check_only:
+        seen_files = {e[0] for e in entries}
+        for path in lua_controllers(root):
+            if "socat" in path.name and path not in seen_files:
+                bad.append(f"{path}: no admin/network entry found, the order guard is not effective")
+        return bad, len(entries)
+
+    changed = 0
+    for (path, lineno), (page, order, want) in plan.items():
+        if order == want:
+            continue
+        text = path.read_text(encoding="utf-8")
+        lines = text.splitlines(keepends=True)
+        line = lines[lineno - 1]
+        old_num = f", {order})"
+        new_num = f", {want})"
+        cut = line.rfind(old_num)
+        if cut < 0:
+            continue
+        lines[lineno - 1] = line[:cut] + new_num + line[cut + len(old_num):]
+        if lines[lineno - 1] != line:
+            path.write_text("".join(lines), encoding="utf-8")
+            changed += 1
+
+    return changed, len(entries)
+
+
 def main():
     check_only = "--check" in sys.argv
     root = Path(__file__).resolve().parent.parent / "immortalwrt"
@@ -181,7 +271,15 @@ def main():
 
     missing = [k for k in ORDERS if k not in seen]
 
-    print(f"menu files: {files}, updated: {changed}")
+    if check_only:
+        lua_bad, lua_entries = patch_lua_orders(root, True)
+        bad.extend(lua_bad)
+        print(f"menu files: {files}, lua network entries: {lua_entries}")
+    else:
+        lua_changed, lua_entries = patch_lua_orders(root, False)
+        print(f"menu files: {files}, updated: {changed}, "
+              f"lua network entries: {lua_entries}, updated: {lua_changed}")
+
     if missing:
         print("Network pages absent from this tree: " + ", ".join(missing))
 

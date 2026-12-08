@@ -1,6 +1,12 @@
 #!/bin/bash
 set -e
 
+# 以主板当前实测可用的固件 3bda8cd（ImmortalWrt 25.12 r6-g3bda8cd / 6.12.117）为基准，
+# 回退厂商无线驱动包与 PPE/DSA/HNAT 网络补丁，修复无线模块无法识别与 WAN 无法接入上级路由。
+if [ -n "$GITHUB_WORKSPACE" ] && [ -d .git ] && [ -f package/mtk/drivers/mt_wifi7/Makefile ]; then
+    sh "$GITHUB_WORKSPACE/tools/pin-baseline.sh"
+fi
+
 configure_wifi7() {
     local cfg="${1:-.config}" package symbol
     [ -f package/mtk/drivers/mt_wifi7/Makefile ] || {

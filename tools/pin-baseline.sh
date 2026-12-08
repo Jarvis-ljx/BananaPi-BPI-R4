@@ -31,7 +31,7 @@ if ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
 fi
 
 echo "[pin] restoring the vendor wireless tree from ${BASE_SHORT}"
-for dir in package/mtk/drivers package/mtk/applications/mtwifi-cfg package/kernel/mtk_npu; do
+for dir in package/mtk/drivers package/kernel/mtk_npu; do
 	rm -rf "$dir"
 	git checkout "$BASE_SHA" -- "$dir"
 done

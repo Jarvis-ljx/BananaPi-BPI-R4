@@ -31,13 +31,15 @@ if ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
 fi
 
 echo "[pin] restoring the vendor wireless tree from ${BASE_SHORT}"
-for dir in package/mtk/drivers package/mtk/applications/mtwifi-cfg; do
+for dir in package/mtk/drivers package/mtk/applications/mtwifi-cfg package/kernel/mtk_npu; do
 	rm -rf "$dir"
 	git checkout "$BASE_SHA" -- "$dir"
 done
 
 # Network datapath patches that appeared after the baseline: dropping them
 # restores the PPE/DSA/HNAT behaviour the reference board boots with.
+# package/kernel/mtk_npu is rolled back with them because the newer NPU tree
+# embeds struct flow_offload_vlan_stack, which only the dropped patch defines.
 for patch in \
 	99999999999999999999-mtk-hnat-preserve-bridge-wifi-forwarding.patch \
 	9999999999999999999999-mt7530-restore-vlan0-for-unaware-bridges.patch \

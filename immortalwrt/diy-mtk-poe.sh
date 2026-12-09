@@ -411,3 +411,22 @@ uci commit uhttpd
 exit 0
 EOS
 chmod 0755 "$_uci_dir/99-uhttpd-https"
+
+###############################################################################
+# Topologifi: LuCI Status -> Topology
+###############################################################################
+# 上游只发布 apk/ipk（自带签名的 feed），没有 OpenWrt 包配方；其二进制是静态链接的
+# aarch64，因此这里用包装配方取回并按哈希校验，避免把 Rust/LLVM 工具链拉进每次构建。
+echo "[topologifi] adding the prebuilt Status -> Topology page"
+_topologifi_src="$GITHUB_WORKSPACE/packages/luci-app-topologifi"
+[ -f "$_topologifi_src/Makefile" ] || {
+    echo 'Topologifi package recipe is missing' >&2
+    exit 1
+}
+mkdir -p package/openwrt-packages
+rm -rf package/openwrt-packages/luci-app-topologifi
+cp -r "$_topologifi_src" package/openwrt-packages/luci-app-topologifi
+[ -f package/openwrt-packages/luci-app-topologifi/Makefile ] || {
+    echo 'Failed to install the Topologifi package recipe' >&2
+    exit 1
+}

@@ -590,3 +590,4 @@ CONFIG_PACKAGE_picocom=y
 CONFIG_PACKAGE_kmod-usb-serial=y
 CONFIG_PACKAGE_mtwifi-dot1x=y
 CONFIG_PACKAGE_luci-lib-uqr=y
+CONFIG_PACKAGE_luci-app-topologifi=y

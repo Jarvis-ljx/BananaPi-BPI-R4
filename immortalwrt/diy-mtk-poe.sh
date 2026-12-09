@@ -227,6 +227,12 @@ rm -rf -- "$_mtk_source_root/package/community/package/openwrt-packages/adguardh
 rm -rf -- "$_mtk_source_root/package/openwrt-packages/adguardhome"
 merge_package https://github.com/kenzok8/jell jell/adguardhome
 git clone --depth=1 --single-branch --branch main https://github.com/MedyMa/luci-app.git luci-app
+# 上游把 luci-app-unifi 的依赖抬到 be14-ucg>=1.0-r36，而 r36 又要求只有新驱动才提供的
+# 虚拟包；这里钉在仍与基线 be14-ucg r31 兼容的版本（其约束为 >=1.0-r30）。
+MEDYMA_LUCI_SHA=747ab6665ab010fa337cd53b5c61942de76e24cd
+git -C luci-app fetch --depth=1 origin "$MEDYMA_LUCI_SHA" >/dev/null 2>&1 || {
+    echo "Cannot fetch MedyMa LuCI $MEDYMA_LUCI_SHA" >&2; exit 1; }
+git -C luci-app checkout -q FETCH_HEAD
 echo "MedyMa LuCI source: $(git -C luci-app rev-parse HEAD)"
 mkdir -p "$_mtk_source_root/package/openwrt-packages"
 mtk_luci_packages=(

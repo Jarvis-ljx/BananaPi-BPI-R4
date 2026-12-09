@@ -386,3 +386,22 @@ echo "[poe] enabling the minimal SD recovery profile for bananapi_bpi-r4-poe"
 python3 "$GITHUB_WORKSPACE/tools/patch-mtk-poe.py"
 echo "[menu] folding the MTK menu into Network and pinning the page order"
 python3 "$GITHUB_WORKSPACE/tools/patch-luci-menu.py"
+
+###############################################################################
+# HTTPS out of the box
+###############################################################################
+# uhttpd 默认只监听 80；LuCI 里打开"强制 HTTPS"后由于缺少 443 监听，
+# https 会直接连接被拒。这里首启补上 443 的 IPv4/IPv6 监听，证书由 uhttpd 启动时用 px5g 自签生成。
+echo "[https] enabling the uhttpd TLS listener on first boot"
+_uci_dir="package/base-files/files/etc/uci-defaults"
+mkdir -p "$_uci_dir"
+cat > "$_uci_dir/99-uhttpd-https" <<'EOS'
+#!/bin/sh
+[ -x /usr/sbin/px5g ] || exit 0
+uci -q get uhttpd.main.listen_https >/dev/null 2>&1 && exit 0
+uci add_list uhttpd.main.listen_https='0.0.0.0:443'
+uci add_list uhttpd.main.listen_https='[::]:443'
+uci commit uhttpd
+exit 0
+EOS
+chmod 0755 "$_uci_dir/99-uhttpd-https"

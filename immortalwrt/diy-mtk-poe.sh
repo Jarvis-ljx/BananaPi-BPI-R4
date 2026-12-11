@@ -431,13 +431,13 @@ if [ -f "$_view" ] && ! grep -q 'authHost' "$_view"; then
 fi
 
 # --- 综合平台 WebSocket 断线提示去堆积 ---------------------------------------
-# 前端 bundle 断线时用 ant notification 弹常驻卡片，重连上限只有 10 次；
-# 页面一抖动就堆一屏 "WebSocket连接已关闭 状态码: 1006"。给通知补 4 秒自动
-# 关闭、同类最多 3 张，并放宽重连次数，避免挂机久了彻底放弃重连。
+# 前端 bundle 每掉一次线就弹 3 张常驻通知（关闭/错误/重连），页面一抖动就堆一屏
+# "WebSocket连接已关闭 状态码: 1006"，而且每连上一次就把重连计数清零，于是永不停歇。
+# 这里把这三类生命周期通知降级成 console 日志（保留"连接成功"提示），并放宽重连次数。
 for _bundle in /usr/share/modemui/index-*.js; do
     [ -f "$_bundle" ] || continue
-    grep -q 'duration:4,maxCount:3' "$_bundle" && continue
-    sed -i 's/Ln.success({message:/Ln.success({duration:4,maxCount:3,message:/g; s/Ln.warning({message:/Ln.warning({duration:4,maxCount:3,message:/g; s/Ln.error({message:/Ln.error({duration:4,maxCount:3,message:/g; s/Ln.info({message:/Ln.info({duration:4,maxCount:3,message:/g; s/maxReconnectAttempts=10/maxReconnectAttempts=1000/g' "$_bundle"
+    grep -q 'Ln.warning(' "$_bundle" || continue
+    sed -i 's/Ln.warning(/console.debug(/g; s/Ln.error(/console.error(/g; s/Ln.info(/console.debug(/g; s/maxReconnectAttempts=10/maxReconnectAttempts=1000/g' "$_bundle"
 done
 exit 0
 EOS

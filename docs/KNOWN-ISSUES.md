@@ -2,7 +2,7 @@
 
 ## ISSUE-001 综合平台 WebSocket 断线弹窗堆积
 
-**状态**：已修复（板端验证通过，首启脚本已落地，随下一次构建生效）
+**状态**：弹窗堆积已修复（板端验证通过，首启脚本已落地，随下一次构建生效）；底层 WS 反复断线未根治，见“仍待跟进”。
 
 ### 现象
 
@@ -35,16 +35,25 @@
 
 - 手动关闭卡片，或刷新页面重新走一次自动登录（刷新后实测只剩 1 条“连接成功”、实时速率恢复）。
 
-### 已落地的修复（板端验证通过）
+### 已落地的修复（板端验证通过：弹窗不再堆积）
 
-`99-uhttpd-https` 首启脚本新增一段，对随固件出厂的 `/usr/share/modemui/index-*.js` 做幂等替换（命中 `duration:4,maxCount:3` 即跳过）：
+`99-uhttpd-https` 首启脚本新增一段，对随固件出厂的 `/usr/share/modemui/index-*.js` 做幂等替换（文件里已没有 `Ln.warning(` 就跳过）：
 
-- `Ln.{success,warning,error,info}({message:` → `...({duration:4,maxCount:3,message:`，通知 4 秒自动消失、同类最多 3 张；
-- `maxReconnectAttempts=10` → `1000`，挂机久了不会彻底放弃重连。
+- `Ln.warning(` → `console.debug(`、`Ln.error(` → `console.error(`、`Ln.info(` → `console.debug(`：关闭/错误/重连三类生命周期提示降级成控制台日志，只保留“连接成功”这一条；
+- `maxReconnectAttempts=10` → `1000`：挂机久了不会彻底放弃重连。
 
-验证（BPI-R4 PoE，2026-12-11）：补丁后 `/usr/share/modemui/index-C8QY-5yf.js` 8 处通知 + 1 处重连上限已改（字节数 1734677 → 1734855），`proxy.py` 无缓存头（`Cache-Control: no-store`）确认浏览器拿到的是补丁版；从 LuCI 重进综合平台后堆叠的卡片在 4 秒内清空，25 秒内只留 1 条“连接成功”，实时收发速率恢复刷新。
+验证（BPI-R4 PoE，2026-12-11）：
 
-### 仍待跟进
+- 补丁后 `/usr/share/modemui/index-C8QY-5yf.js` 里 `Ln.warning(` 计数为 0、`console.debug(` 为 3，`proxy.py` 无缓存头（`Cache-Control: no-store`），页面内 `fetch` 取回的 bundle 确认就是补丁版；
+- 先试过给通知补 `duration:4,maxCount:3`，实测**无效**：这套内置通知组件只认调用时传的 `duration`，卡片仍常驻、`maxCount` 也不会限制堆叠（它属于全局 config）；
+- 改成降级为 console 之后，从 LuCI 重进综合平台连续观察 60 秒：`WebSocket连接已关闭`/`尝试重连` 卡片 **0 张**，只剩 1 条“连接成功”，不再堆墙。
 
-- WS 仍在页面 `init()` 时连接，token 失效后靠放宽重连“磨”到重新登录，没有主动刷新 token 的路径；
-- 长期：把 WS 收敛到 8081 那个可做 TLS 的端点上，避免上 HTTPS 后重演。
+### 仍待跟进（真正的病根）
+
+- 弹窗没了，但 **WS 仍在“连上就被服务端断开（1006）”地循环**，同一时刻页面实时收发速率常年 `0 B/s`。同样环境用浏览器原生 `WebSocket` 直连同一 token 可稳定 40~60 秒不掉（PC 客户端也稳定），说明问题在应用自身的连接使用方式（很可能是 `init()` 反复重建、或应用发出 `subscribe` 后被服务端断开），需要拿到 Go 服务端日志或反编译才能定论。
+- token 失效后没有主动刷新路径，只能靠重连“磨”到下次重新登录。
+
+### 试过但无效的方向
+
+- `duration:4,maxCount:3`：见上，通知组件不吃这两个参数（`maxCount` 只在全局 config 生效）。
+- 从 PC / 浏览器直连 8080 都是稳定的，可排除端口、网络与代理路径。

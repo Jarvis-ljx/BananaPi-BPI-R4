@@ -429,6 +429,16 @@ if [ -f "$_view" ] && ! grep -q 'authHost' "$_view"; then
     sed -i "s|var hostname = window.location.hostname;|var hostname = window.location.hostname; var authHost='127.0.0.1'; var authPort='80';|" "$_view"
     sed -i "s|url=' + hostname + '&port=' + port|url=' + authHost + '\\&port=' + authPort|" "$_view"
 fi
+
+# --- 综合平台 WebSocket 断线提示去堆积 ---------------------------------------
+# 前端 bundle 断线时用 ant notification 弹常驻卡片，重连上限只有 10 次；
+# 页面一抖动就堆一屏 "WebSocket连接已关闭 状态码: 1006"。给通知补 4 秒自动
+# 关闭、同类最多 3 张，并放宽重连次数，避免挂机久了彻底放弃重连。
+for _bundle in /usr/share/modemui/index-*.js; do
+    [ -f "$_bundle" ] || continue
+    grep -q 'duration:4,maxCount:3' "$_bundle" && continue
+    sed -i 's/Ln.success({message:/Ln.success({duration:4,maxCount:3,message:/g; s/Ln.warning({message:/Ln.warning({duration:4,maxCount:3,message:/g; s/Ln.error({message:/Ln.error({duration:4,maxCount:3,message:/g; s/Ln.info({message:/Ln.info({duration:4,maxCount:3,message:/g; s/maxReconnectAttempts=10/maxReconnectAttempts=1000/g' "$_bundle"
+done
 exit 0
 EOS
 chmod 0755 "$_uci_dir/99-uhttpd-https"

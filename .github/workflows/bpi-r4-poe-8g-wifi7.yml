@@ -138,6 +138,14 @@ jobs:
           echo 'Topologifi (Status -> Topology) is missing from the resolved firmware configuration' >&2
           exit 1
         }
+        grep -q "listen_http='127.0.0.1:80'" "$GITHUB_WORKSPACE/$DIY_P1_SH" || {
+          echo 'Plain HTTP is not pinned to loopback; the modem UI auto-login would fall back to a broken login form' >&2
+          exit 1
+        }
+        grep -q 'authHost' "$GITHUB_WORKSPACE/$DIY_P1_SH" || {
+          echo 'The 5Gmodem view patch (loopback auto-login) is missing from the DIY script' >&2
+          exit 1
+        }
         python3 "$GITHUB_WORKSPACE/tools/patch-luci-menu.py" --check || {
           echo 'LuCI still exposes the vendor MTK parent or the Network page order drifted' >&2
           exit 1
@@ -284,7 +292,7 @@ jobs:
         - DDR：Sinovoip 8 GB（DDR4 4BG）preloader 已注入 sdcard / emmc / snand 三处 BL2 与 boot0 镜像
         - 分区：标准 SD GPT，recovery 12–44 MiB 内嵌最小恢复系统，production 起始 64 MiB
         - 驱动基线：厂商无线栈与 PPE/DSA/HNAT 网络补丁回退至 3bda8cd5e751（主板实测可用，6.12.117）
-        - HTTPS：首启即监听 443（IPv4/IPv6），证书由 px5g 自签生成，浏览器需点“继续前往”
+        - HTTPS：首启即监听 443（IPv4/IPv6），证书由 px5g 自签生成，浏览器需点“继续前往”；明文 80 只监听 127.0.0.1，供“综合平台”自动登录校验使用
         - 拓扑页：Status → Topology（topologifi 1.2.4，aarch64 静态二进制，仅打开页面时运行）
         - 源码：${{ env.REPO_URL }} @ ${{ env.REPO_BRANCH }} / ${SOURCE_SHA}
         - 构建时间：${date2} ${TZ}

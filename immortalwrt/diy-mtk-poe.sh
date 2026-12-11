@@ -396,18 +396,39 @@ python3 "$GITHUB_WORKSPACE/tools/patch-luci-menu.py"
 ###############################################################################
 # HTTPS out of the box
 ###############################################################################
-# uhttpd 默认只监听 80；LuCI 里打开"强制 HTTPS"后由于缺少 443 监听，
-# https 会直接连接被拒。这里首启补上 443 的 IPv4/IPv6 监听，证书由 uhttpd 启动时用 px5g 自签生成。
-echo "[https] enabling the uhttpd TLS listener on first boot"
+# 1) uhttpd 默认只监听 80；LuCI 里打开"强制 HTTPS"后由于缺少 443 监听，
+#    https 会直接连接被拒。这里首启补上 443 的 IPv4/IPv6 监听，证书由 uhttpd 启动时用 px5g 自签生成。
+# 2) 明文 80 只保留在本机回环。原因：调制解调器 -> 综合平台（modemserver）的自动登录是用
+#    http://<host>:<port>/cgi-bin/luci/admin 校验 LuCI 会话的，协议写死在二进制里，
+#    https 替代不了；把 80 绑到 127.0.0.1 后自动登录能走通，同时明文 LuCI 不再暴露到网络。
+# 3) 综合平台的 iframe 仍指向 <LAN IP>:8081，但传给后端的 url/port 改成 127.0.0.1:80。
+echo "[https] pinning plain HTTP to loopback and enabling the TLS listener on first boot"
 _uci_dir="package/base-files/files/etc/uci-defaults"
 mkdir -p "$_uci_dir"
 cat > "$_uci_dir/99-uhttpd-https" <<'EOS'
 #!/bin/sh
-[ -x /usr/sbin/px5g ] || exit 0
-uci -q get uhttpd.main.listen_https >/dev/null 2>&1 && exit 0
-uci add_list uhttpd.main.listen_https='0.0.0.0:443'
-uci add_list uhttpd.main.listen_https='[::]:443'
-uci commit uhttpd
+# --- 443 TLS listener -------------------------------------------------------
+if [ -x /usr/sbin/px5g ] && ! uci -q get uhttpd.main.listen_https >/dev/null 2>&1; then
+    uci add_list uhttpd.main.listen_https='0.0.0.0:443'
+    uci add_list uhttpd.main.listen_https='[::]:443'
+fi
+
+# --- plain HTTP only on loopback -------------------------------------------
+uci -q del_list uhttpd.main.listen_http='0.0.0.0:80'
+uci -q del_list uhttpd.main.listen_http='[::]:80'
+uci -q get uhttpd.main.listen_http 2>/dev/null | grep -q '127.0.0.1:80' || \
+    uci add_list uhttpd.main.listen_http='127.0.0.1:80'
+uci -q set uhttpd.main.redirect_https=0
+uci -q commit uhttpd
+
+# --- 综合平台自动登录走回环 -------------------------------------------------
+# modemserver 用 http://<url>:<port>/cgi-bin/luci/admin 校验会话；把 url/port
+# 换成 127.0.0.1:80，配合只监听回环的 80 端口，即可在 HTTPS 登录态下自动进入。
+_view=/usr/lib/lua/luci/view/modemsrv/5Gmodem.htm
+if [ -f "$_view" ] && ! grep -q 'authHost' "$_view"; then
+    sed -i "s|var hostname = window.location.hostname;|var hostname = window.location.hostname; var authHost='127.0.0.1'; var authPort='80';|" "$_view"
+    sed -i "s|url=' + hostname + '&port=' + port|url=' + authHost + '\\&port=' + authPort|" "$_view"
+fi
 exit 0
 EOS
 chmod 0755 "$_uci_dir/99-uhttpd-https"
